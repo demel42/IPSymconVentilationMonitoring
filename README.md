@@ -166,6 +166,10 @@ Es werden folgende Variablenprofile angelegt:
 
 ## 7. Versions-Historie
 
+- 1.8 @ 12.05.2026 18:07
+  - Fix: Änderung von deprecated php code
+  - update submodule CommonStubs
+
 - 1.7 @ 02.01.2025 14:28
   - Fix: Link zur Dokumentation korrigiert
   - interne Änderung

@@ -1379,7 +1379,7 @@ class VentilationMonitoring extends IPSModule
                                     $this->MonitorTemperature(false);
                                     $this->AdjustTemperature(false, $jstate);
                                     $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
-                        $jstate['duration'] = 0;
+                                    $jstate['duration'] = 0;
                                     $this->WriteAttributeString('state', json_encode($jstate));
                                     $this->MaintainTimer('CheckTimer', 0);
                                     $msg = 'changed set temperature of variable(s) ' . implode(',', $changed_varIDs) . ' => stop timer';
