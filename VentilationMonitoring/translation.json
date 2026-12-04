@@ -93,6 +93,7 @@
 			"missing indoor temperature": "fehlende Innentemperatur",
 			"missing wall temperature": "fehlende Wandtemperatur",
 			"The total thermal resistance of the wall is": "Der Gesamtwärmeübergangswiderstand der Wand beträgt",
+			"The value is not calculable": "Der Wert ist nicht berechenbar",
 
 			"__variables__": "",
 			"Closure state": "Verschluss-Zustand",

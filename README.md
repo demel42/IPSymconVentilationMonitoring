@@ -124,6 +124,21 @@ Dem Script werden Parameter übergeben, die als Bestandteil von *_IPS* enthalten
 |              |          | |
 | *            |          | die diversen gemessenen oder berechneten Werte (siehe *Experten-Bereich*) |
 
+- Absenkungs-Script (Absenkungsmodus *Script aufrufen*)
+Das Script wird beim Absenken und beim Zurücksetzen aufgerufen; die Parameter sind Bestandteil von *_IPS*
+
+| Name         | Typ      | Beschreibung |
+| :----------- | :------  | :----------- |
+| instanceID   | integer  | ID der aufrufenden Instanz |
+| lower        | boolean  | _true_ = absenken, _false_ = zurücksetzen |
+| save         | string   | JSON-kodierte Liste der gesicherten Werte der Ziel-Variablen (Variablen-ID => Wert); beim Absenken die gerade gesicherten, beim Zurücksetzen die beim Absenken gespeicherten Werte |
+
+Gibt das Script beim Absenken ein JSON-Objekt mit dem Element `save` zurück, werden statt der vom Modul ermittelten diese Werte gespeichert und beim Zurücksetzen wieder übergeben.
+
+- Verhalten bei Neustart und Deaktivierung
+Eine laufende Lüftungsphase (Verzögerung, Absenkung, Benachrichtigung) wird nach einem Neustart von IP-Symcon bzw. dem Speichern der Konfiguration fortgesetzt (der Zeitpunkt der nächsten Aktion wird gespeichert).
+Wird die Instanz deaktiviert oder ist die Konfiguration ungültig, wird eine laufende Lüftungsphase beendet und die Temperatur zurückgesetzt.
+
 #### Aktionen
 
 | Bezeichnung                | Beschreibung |
@@ -166,57 +181,4 @@ Es werden folgende Variablenprofile angelegt:
 
 ## 7. Versions-Historie
 
-- 1.8 @ 12.05.2026 18:07
-  - Fix: Änderung von deprecated php code
-  - update submodule CommonStubs
-
-- 1.7 @ 02.01.2025 14:28
-  - Fix: Link zur Dokumentation korrigiert
-  - interne Änderung
-  - update submodule CommonStubs
-
-- 1.6 @ 06.02.2024 09:46
-  - Verbesserung: Angleichung interner Bibliotheken anlässlich IPS 7
-  - update submodule CommonStubs
-
-- 1.5 @ 03.11.2023 11:06
-  - Neu: Ermittlung von Speicherbedarf und Laufzeit (aktuell und für 31 Tage) und Anzeige im Panel "Information"
-  - update submodule CommonStubs
-
-- 1.4 @ 06.07.2023 09:41
-  - Neu: Angabe der Aussentemperatur bis zu der geheizt wird (also eine Absenkung Sinn macht)
-  - Vorbereitung auf IPS 7 / PHP 8.2
-  - update submodule CommonStubs
-    - Absicherung bei Zugriff auf Objekte und Inhalte
-
-- 1.3 @ 20.11.2022 15:51
-  - Fix: die erste Wartezeit bis zur Meldung wird um die Verzögerung verkürzt
-  - Neu: bei aktivierter "Lüften möglich"-Prüfung wird eine Benachrichtigung ausgelöst
-  - update submodule CommonStubs
-
-- 1.2.1 @ 18.10.2022 15:12
-  - Fix: Korrektur zu 1.2 (VM_UPDATE-Handling)
-
-- 1.2 @ 18.10.2022 11:37
-  - Neu: optionale Variable zur temporären Unterdrückung von Benachrichtigungen
-  - Fix: Verbesserung in MessageSink() um VM_UPDATE-Meldungen zu vermeiden 
-  - update submodule CommonStubs
-
-- 1.1 @ 08.10.2022 14:48
-  - Neu: Absicherung des Zugriffs via Semaphore
-
-- 1.0.4 @ 07.10.2022 13:31
-  - update submodule CommonStubs
-    Fix: Update-Prüfung wieder funktionsfähig
-
-- 1.0.3 @ 27.09.2022 11:56
-  - Neu: Einstellung zum Verhalten, falls die eingestellte Temperatur in der Absenkphase geändert wird
-
-- 1.0.2 @ 19.09.2022 17:45
-  - Neu: max. Anzahl von Wiederholung der Benachrichgtigung
-
-- 1.0.1 @ 19.09.2022 10:10
-  - Neu: Übergabe-Paramater an das "notice_script" erweitert und dokumentiert
-
-- 1.0 @ 17.09.2022 11:57
-  - Initiale Version
+Siehe [CHANGELOG.md](CHANGELOG.md).

@@ -103,7 +103,12 @@ class VentilationMonitoring extends IPSModule
         parent::MessageSink($timestamp, $senderID, $message, $data);
 
         if ($message == IPS_KERNELMESSAGE && $data[0] == KR_READY) {
-            IPS_RunScriptText('IPS_RequestAction(' . $this->InstanceID . ',"CheckConditions", "");');
+            $module_disable = $this->ReadPropertyBoolean('module_disable');
+            if ($module_disable == false) {
+                IPS_RunScriptText('IPS_RequestAction(' . $this->InstanceID . ',"RestoreState", "");');
+            } else {
+                IPS_RunScriptText('IPS_RequestAction(' . $this->InstanceID . ',"StopVentilation", "");');
+            }
         }
 
         if (IPS_GetKernelRunlevel() == KR_READY && $message == VM_UPDATE && $data[1] == true /* changed */) {
@@ -112,13 +117,108 @@ class VentilationMonitoring extends IPSModule
         }
     }
 
+    private function GetJsonProperty(string $name)
+    {
+        $j = @json_decode($this->ReadPropertyString($name), true);
+        return is_array($j) ? $j : [];
+    }
+
+    private function GetState()
+    {
+        $jstate = @json_decode($this->ReadAttributeString('state'), true);
+        return is_array($jstate) ? $jstate : [];
+    }
+
+    // Timer setzen und den Fälligkeitszeitpunkt im Zustand vermerken (für die Wiederherstellung nach einem Neustart);
+    // der Zustand muss danach noch gespeichert werden
+    private function SetCheckTimer(int $sec, array &$jstate)
+    {
+        if ($sec > 0) {
+            $jstate['due'] = time() + $sec;
+        } else {
+            unset($jstate['due']);
+        }
+        $this->MaintainTimer('CheckTimer', $sec * 1000);
+    }
+
+    private function IsVentilationPhase(array $jstate)
+    {
+        return in_array($jstate['step'] ?? 'inactive', ['delay', 'lowered', 'notified']);
+    }
+
+    // nach Neustart bzw. ApplyChanges(): Timer und Überwachung der Soll-Temperaturen einer laufenden Lüftungsphase wiederherstellen
+    private function RestoreState()
+    {
+        if ($this->CheckStatus() == self::$STATUS_INVALID) {
+            $this->SendDebug(__FUNCTION__, $this->GetStatusText() . ' => skip', 0);
+            return;
+        }
+
+        if (IPS_SemaphoreEnter($this->SemaphoreID, self::$semaphoreTM) == false) {
+            $this->SendDebug(__FUNCTION__, 'unable to lock sempahore ' . $this->SemaphoreID, 0);
+            return;
+        }
+
+        $jstate = $this->GetState();
+        $this->SendDebug(__FUNCTION__, 'state=' . print_r($jstate, true), 0);
+
+        $closureState = $this->GetValue('ClosureState');
+        if ($closureState != self::$CLOSURE_STATE_CLOSE && $this->IsVentilationPhase($jstate)) {
+            $step = $jstate['step'];
+            if ($step != 'delay') {
+                $this->MonitorTemperature(true);
+            }
+            $due = (int) ($jstate['due'] ?? 0);
+            if ($due > 0) {
+                $sec = max($due - time(), 1);
+                $this->MaintainTimer('CheckTimer', $sec * 1000);
+                $msg = 'restored ventilation phase (step=' . $step . '), timer in ' . $sec . 's';
+            } else {
+                $msg = 'restored ventilation phase (step=' . $step . '), no timer';
+            }
+            $this->SendDebug(__FUNCTION__, $msg, 0);
+            $this->AddModuleActivity($msg);
+        }
+
+        IPS_SemaphoreLeave($this->SemaphoreID);
+    }
+
+    // laufende Lüftungsphase beenden (Instanz deaktiviert bzw. Konfiguration ungültig): Timer stoppen, Temperaturen zurücksetzen
+    private function StopVentilation(string $reason)
+    {
+        if (IPS_GetKernelRunlevel() != KR_READY) {
+            return;
+        }
+
+        if (IPS_SemaphoreEnter($this->SemaphoreID, self::$semaphoreTM) == false) {
+            $this->SendDebug(__FUNCTION__, 'unable to lock sempahore ' . $this->SemaphoreID, 0);
+            return;
+        }
+
+        $jstate = $this->GetState();
+        if ($this->IsVentilationPhase($jstate) || $this->GetTimerInterval('CheckTimer') > 0) {
+            $this->MonitorTemperature(false);
+            $this->AdjustTemperature(false, $jstate);
+            $jstate['duration'] = 0;
+            $this->SetCheckTimer(0, $jstate);
+            $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
+            $this->WriteAttributeString('state', json_encode($jstate));
+            if (@$this->GetIDForIdent('TriggerTime') != false) {
+                $this->SetValue('TriggerTime', 0);
+            }
+            $msg = $reason . ' => stopped ventilation phase';
+            $this->SendDebug(__FUNCTION__, $msg, 0);
+            $this->AddModuleActivity($msg);
+        }
+
+        IPS_SemaphoreLeave($this->SemaphoreID);
+    }
+
     private function CheckModuleConfiguration()
     {
         $r = [];
 
-        $open_conditions = $this->ReadPropertyString('open_conditions');
-        $tilt_conditions = $this->ReadPropertyString('tilt_conditions');
-        if (json_decode($open_conditions, true) == false && json_decode($tilt_conditions, true) == false) {
+        if ($this->GetJsonProperty('open_conditions') == [] && $this->GetJsonProperty('tilt_conditions') == []) {
             $this->SendDebug(__FUNCTION__, '"open_conditions" and "tilt_conditions" must be defined', 0);
             $r[] = $this->Translate('Minimum one condition (open/tiled) must be defined');
         }
@@ -127,7 +227,7 @@ class VentilationMonitoring extends IPSModule
         if ($with_reduce_humidity) {
             $propertyNames = [
                 'outside_temp_varID' => 'Outside temperature',
-                'outside_hum_varID'  => 'Indoor humidity',
+                'outside_hum_varID'  => 'Outside humidity',
                 'indoor_temp_varID'  => 'Indoor temperature',
                 'indoor_hum_varID'   => 'Indoor humidity',
                 'air_pressure_varID' => 'Air pressure',
@@ -201,8 +301,8 @@ class VentilationMonitoring extends IPSModule
         }
 
         $varIDs = [];
-        $open_conditions = json_decode($this->ReadPropertyString('open_conditions'), true);
-        if ($open_conditions != false) {
+        $open_conditions = $this->GetJsonProperty('open_conditions');
+        if ($open_conditions != []) {
             foreach ($open_conditions as $condition) {
                 $vars = $condition['rules']['variable'];
                 foreach ($vars as $var) {
@@ -219,8 +319,8 @@ class VentilationMonitoring extends IPSModule
                 }
             }
         }
-        $tilt_conditions = json_decode($this->ReadPropertyString('tilt_conditions'), true);
-        if ($tilt_conditions != false) {
+        $tilt_conditions = $this->GetJsonProperty('tilt_conditions');
+        if ($tilt_conditions != []) {
             foreach ($tilt_conditions as $condition) {
                 $vars = $condition['rules']['variable'];
                 foreach ($vars as $var) {
@@ -238,8 +338,8 @@ class VentilationMonitoring extends IPSModule
             }
         }
 
-        $durations = json_decode($this->ReadPropertyString('durations'), true);
-        if ($durations != false) {
+        $durations = $this->GetJsonProperty('durations');
+        if ($durations != []) {
             foreach ($durations as $duration) {
                 if (isset($duration['condition']['rules']['variable'])) {
                     $vars = $duration['condition']['rules']['variable'];
@@ -265,8 +365,8 @@ class VentilationMonitoring extends IPSModule
             }
         }
 
-        $lowering_targets = json_decode($this->ReadPropertyString('lowering_targets'), true);
-        if ($lowering_targets != false) {
+        $lowering_targets = $this->GetJsonProperty('lowering_targets');
+        if ($lowering_targets != []) {
             foreach ($lowering_targets as $target) {
                 $varID = $target['varID'];
                 if (IPS_VariableExists($varID)) {
@@ -299,6 +399,7 @@ class VentilationMonitoring extends IPSModule
         }
 
         if ($this->CheckConfiguration() != false) {
+            $this->StopVentilation('invalid configuration');
             $this->MaintainStatus(self::$IS_INVALIDCONFIG);
             return;
         }
@@ -341,6 +442,7 @@ class VentilationMonitoring extends IPSModule
 
         $module_disable = $this->ReadPropertyBoolean('module_disable');
         if ($module_disable) {
+            $this->StopVentilation('instance disabled');
             $this->MaintainStatus(IS_INACTIVE);
             return;
         }
@@ -354,6 +456,7 @@ class VentilationMonitoring extends IPSModule
         $this->MaintainStatus(IS_ACTIVE);
 
         if (IPS_GetKernelRunlevel() == KR_READY) {
+            $this->RestoreState();
             $this->CheckConditions();
         }
     }
@@ -824,8 +927,8 @@ class VentilationMonitoring extends IPSModule
                 [
                     'type'    => 'NumberSpinner',
                     'digits'  => 1,
-                    'minimum' => 0,
-                    'maximum' => 30,
+                    'minimum' => -30,
+                    'maximum' => 40,
                     'value'   => $outside_temp,
                     'suffix'  => '°C',
                     'name'	   => 'outside_temp',
@@ -835,7 +938,7 @@ class VentilationMonitoring extends IPSModule
                     'type'    => 'NumberSpinner',
                     'digits'  => 1,
                     'minimum' => 0,
-                    'maximum' => 30,
+                    'maximum' => 40,
                     'value'   => $indoor_temp,
                     'suffix'  => '°C',
                     'name'	   => 'indoor_temp',
@@ -844,8 +947,8 @@ class VentilationMonitoring extends IPSModule
                 [
                     'type'    => 'NumberSpinner',
                     'digits'  => 1,
-                    'minimum' => 0,
-                    'maximum' => 30,
+                    'minimum' => -30,
+                    'maximum' => 40,
                     'suffix'  => '°C',
                     'name'	   => 'wall_temp',
                     'caption' => 'Outer wall temperature on the inner side',
@@ -869,7 +972,7 @@ class VentilationMonitoring extends IPSModule
             'IndoorHumidity'          => ['Indoor humidity', ' %'],
             'IndoorAbsoluteHumidity'  => ['Indoor absolute humidity', ' g/m³'],
             'IndoorSpecificHumidity'  => ['Indoor specific humidity', ' g/kg'],
-            'IndoorDewpoint'          => ['Indoor temperature', ' °C'],
+            'IndoorDewpoint'          => ['Indoor dewpoint', ' °C'],
             'WallTemperature'         => ['Wall temperature on the inner side', ' °C'],
             'AirPressure'             => ['Air pressure', ' mbar'],
         ];
@@ -908,10 +1011,10 @@ class VentilationMonitoring extends IPSModule
 
         $temp_rows = [];
 
-        $lowering_targets = json_decode($this->ReadPropertyString('lowering_targets'), true);
-        $jstate = json_decode($this->ReadAttributeString('state'), true);
+        $lowering_targets = $this->GetJsonProperty('lowering_targets');
+        $jstate = $this->GetState();
         $this->SendDebug(__FUNCTION__, 'state=' . print_r($jstate, true), 0);
-        if ($lowering_targets != false) {
+        if ($lowering_targets != []) {
             foreach ($lowering_targets as $target) {
                 $varID = $target['varID'];
                 if (IPS_VariableExists($varID) == false) {
@@ -922,7 +1025,7 @@ class VentilationMonitoring extends IPSModule
                 if (is_numeric($current)) {
                     $current .= ' °C';
                 }
-                $saved = isset($jstate['save'][$varID]) ? $jstate['save'][$varID] : '';
+                $saved = $jstate['save'][$varID] ?? '';
                 if (is_numeric($saved)) {
                     $saved .= ' °C';
                 }
@@ -989,6 +1092,7 @@ class VentilationMonitoring extends IPSModule
 
     private function LoweringFieldsIsVisible($mode, $field)
     {
+        $visible_flds = [];
         switch ($mode) {
             case self::$LOWERING_MODE_TEMP:
                 $visible_flds = [
@@ -1019,6 +1123,13 @@ class VentilationMonitoring extends IPSModule
                 break;
             case 'CheckTimer':
                 $this->CheckTimer();
+                break;
+            case 'RestoreState':
+                $this->RestoreState();
+                $this->CheckConditions();
+                break;
+            case 'StopVentilation':
+                $this->StopVentilation('instance disabled');
                 break;
             case 'UpdateFormField4Lowering':
                 $fields = [
@@ -1080,8 +1191,8 @@ class VentilationMonitoring extends IPSModule
     {
         $lowering_mode = $this->ReadPropertyInteger('lowering_mode');
         if ($lowering_mode == self::$LOWERING_MODE_TEMP) {
-            $lowering_targets = json_decode($this->ReadPropertyString('lowering_targets'), true);
-            if ($lowering_targets != false) {
+            $lowering_targets = $this->GetJsonProperty('lowering_targets');
+            if ($lowering_targets != []) {
                 foreach ($lowering_targets as $target) {
                     $varID = $target['varID'];
                     if (IPS_VariableExists($varID)) {
@@ -1100,8 +1211,8 @@ class VentilationMonitoring extends IPSModule
     {
         if ($lower) {
             $save = [];
-            $lowering_targets = json_decode($this->ReadPropertyString('lowering_targets'), true);
-            if ($lowering_targets != false) {
+            $lowering_targets = $this->GetJsonProperty('lowering_targets');
+            if ($lowering_targets != []) {
                 foreach ($lowering_targets as $target) {
                     $varID = $target['varID'];
                     if (IPS_VariableExists($varID)) {
@@ -1142,7 +1253,7 @@ class VentilationMonitoring extends IPSModule
                         if (IPS_ScriptExists($lowering_scriptID)) {
                             $params = [
                                 'lower'      => $lower,
-                                'save'       => json_encode($jstate['save']),
+                                'save'       => json_encode($save),
                                 'instanceID' => $this->InstanceID,
                             ];
                             @$r = IPS_RunScriptWaitEx($lowering_scriptID, $params);
@@ -1165,7 +1276,7 @@ class VentilationMonitoring extends IPSModule
             $jstate['repetition'] = 0;
             $this->SendDebug(__FUNCTION__, 'saved=' . print_r($save, true), 0);
         } else {
-            $save = isset($jstate['save']) ? $jstate['save'] : [];
+            $save = $jstate['save'] ?? [];
             $lowering_mode = $this->ReadPropertyInteger('lowering_mode');
             switch ($lowering_mode) {
                 case self::$LOWERING_MODE_TEMP:
@@ -1191,7 +1302,7 @@ class VentilationMonitoring extends IPSModule
                     if (IPS_ScriptExists($lowering_scriptID)) {
                         $params = [
                             'lower'      => $lower,
-                            'save'       => json_encode($jstate['save']),
+                            'save'       => json_encode($save),
                             'instanceID' => $this->InstanceID,
                         ];
                         @$r = IPS_RunScriptWaitEx($lowering_scriptID, $params);
@@ -1231,7 +1342,7 @@ class VentilationMonitoring extends IPSModule
         $conditionS = '';
 
         $open_conditions = $this->ReadPropertyString('open_conditions');
-        if (json_decode($open_conditions, true) != false) {
+        if ($this->GetJsonProperty('open_conditions') != []) {
             $is_open = IPS_IsConditionPassing($open_conditions);
             $conditionS .= 'open-conditions ' . ($is_open ? 'passed' : 'blocked');
         } else {
@@ -1241,7 +1352,7 @@ class VentilationMonitoring extends IPSModule
         $conditionS .= ', ';
 
         $tilt_conditions = $this->ReadPropertyString('tilt_conditions');
-        if (json_decode($tilt_conditions, true) != false) {
+        if ($this->GetJsonProperty('tilt_conditions') != []) {
             $is_tilt = IPS_IsConditionPassing($tilt_conditions);
             $conditionS .= 'tilt-conditions ' . ($is_tilt ? 'passed' : 'blocked');
         } else {
@@ -1259,7 +1370,7 @@ class VentilationMonitoring extends IPSModule
         $oldClosureState = $this->GetValue('ClosureState');
         $oldTriggerTime = $this->GetValue('TriggerTime');
 
-        $jstate = json_decode($this->ReadAttributeString('state'), true);
+        $jstate = $this->GetState();
         $this->SendDebug(__FUNCTION__, 'old state=' . print_r($jstate, true), 0);
 
         $monitoring_control = $this->ReadPropertyBoolean('monitoring_control');
@@ -1300,9 +1411,9 @@ class VentilationMonitoring extends IPSModule
                         $msg = $conditionS . ', started with delay of ' . $tvS;
                         $jstate['step'] = 'delay';
                         $jstate['duration'] = 0;
+                        $this->SetCheckTimer($sec, $jstate);
                         $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                         $this->WriteAttributeString('state', json_encode($jstate));
-                        $this->MaintainTimer('CheckTimer', $sec * 1000);
                     } else {
                         if ($duration > 0) {
                             $msg = $conditionS . ', started ventilation phase of ' . $duration . 's';
@@ -1311,23 +1422,24 @@ class VentilationMonitoring extends IPSModule
                         }
                         $jstate['duration'] = $duration;
                         $this->AdjustTemperature(true, $jstate);
+                        $this->SetCheckTimer($duration, $jstate);
                         $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                         $this->WriteAttributeString('state', json_encode($jstate));
-                        $this->MaintainTimer('CheckTimer', $duration * 1000);
                         $this->MonitorTemperature(true);
                     }
                 } else {
-                    if (isset($jstate['step']) == false || $jstate['step'] != 'inactive') {
+                    if (($jstate['step'] ?? '') != 'inactive') {
                         $msg = $conditionS . ' => stop timer';
                         $jstate['duration'] = 0;
                         $this->MonitorTemperature(false);
                         $this->AdjustTemperature(false, $jstate);
+                        $this->SetCheckTimer(0, $jstate);
                         $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                         $this->WriteAttributeString('state', json_encode($jstate));
                     } else {
                         $msg = $conditionS . ' => no timer';
+                        $this->MaintainTimer('CheckTimer', 0);
                     }
-                    $this->MaintainTimer('CheckTimer', 0);
                 }
 
                 $this->SendDebug(__FUNCTION__, $msg, 0);
@@ -1335,8 +1447,8 @@ class VentilationMonitoring extends IPSModule
             } elseif ($closureState != self::$CLOSURE_STATE_CLOSE) {
                 $lowering_mode = $this->ReadPropertyInteger('lowering_mode');
                 if ($lowering_mode == self::$LOWERING_MODE_TEMP) {
-                    $lowering_targets = json_decode($this->ReadPropertyString('lowering_targets'), true);
-                    if ($lowering_targets != false) {
+                    $lowering_targets = $this->GetJsonProperty('lowering_targets');
+                    if ($lowering_targets != []) {
                         $varID = $this->ReadPropertyInteger('lowering_temp_varID');
                         if (IPS_VariableExists($varID)) {
                             $val = GetValueFloat($varID);
@@ -1378,10 +1490,10 @@ class VentilationMonitoring extends IPSModule
                                     }
                                     $this->MonitorTemperature(false);
                                     $this->AdjustTemperature(false, $jstate);
-                                    $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                                     $jstate['duration'] = 0;
+                                    $this->SetCheckTimer(0, $jstate);
+                                    $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                                     $this->WriteAttributeString('state', json_encode($jstate));
-                                    $this->MaintainTimer('CheckTimer', 0);
                                     $msg = 'changed set temperature of variable(s) ' . implode(',', $changed_varIDs) . ' => stop timer';
                                     $this->AddModuleActivity($msg);
                                     break;
@@ -1396,14 +1508,16 @@ class VentilationMonitoring extends IPSModule
         } else {
             $this->SetValue('ClosureState', $closureState);
             if ($oldTriggerTime) {
-                $msg = $conditionS . ' => stop timer';
+                $msg = $conditionS . ', monitoring disabled => stop timer';
                 $this->SetValue('TriggerTime', 0);
                 $this->MonitorTemperature(false);
                 $this->AdjustTemperature(false, $jstate);
                 $jstate['duration'] = 0;
+                $this->SetCheckTimer(0, $jstate);
                 $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                 $this->WriteAttributeString('state', json_encode($jstate));
-                $this->MaintainTimer('CheckTimer', 0);
+                $this->SendDebug(__FUNCTION__, $msg, 0);
+                $this->AddModuleActivity($msg);
             }
         }
 
@@ -1458,21 +1572,32 @@ class VentilationMonitoring extends IPSModule
 
     private function CheckTimer()
     {
+        if ($this->CheckStatus() == self::$STATUS_INVALID) {
+            $this->SendDebug(__FUNCTION__, $this->GetStatusText() . ' => skip', 0);
+            $this->MaintainTimer('CheckTimer', 0);
+            return;
+        }
+
         if (IPS_SemaphoreEnter($this->SemaphoreID, self::$semaphoreTM) == false) {
             $this->SendDebug(__FUNCTION__, 'unable to lock sempahore ' . $this->SemaphoreID, 0);
             return;
         }
 
-        $jstate = json_decode($this->ReadAttributeString('state'), true);
+        $jstate = $this->GetState();
         $this->SendDebug(__FUNCTION__, 'old state=' . print_r($jstate, true), 0);
+
+        // Benachrichtigungen erst nach Verlassen der Semaphore ausführen, damit ein lange laufendes Script keine Fenster-Ereignisse blockiert
+        $notifications = [];
 
         $duration = $this->CalcDuration();
 
         $closureState = $this->GetValue('ClosureState');
         $msg = 'closureState=' . $this->GetValueFormatted('ClosureState');
         if ($closureState != self::$CLOSURE_STATE_CLOSE) {
-            if (isset($jstate['step']) == false || $jstate['step'] == 'delay') {
-                if ($jstate['step'] == 'delay') {
+            $step = $jstate['step'] ?? '';
+            if ($step == '' || $step == 'delay') {
+                if ($step == 'delay') {
+                    $sec = 0;
                     $varID = $this->ReadPropertyInteger('delay_varID');
                     if (IPS_VariableExists($varID)) {
                         $tval = GetValueInteger($varID);
@@ -1494,9 +1619,9 @@ class VentilationMonitoring extends IPSModule
                 }
                 $this->AdjustTemperature(true, $jstate);
                 $jstate['duration'] = $duration;
+                $this->SetCheckTimer($duration, $jstate);
                 $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                 $this->WriteAttributeString('state', json_encode($jstate));
-                $this->MaintainTimer('CheckTimer', $duration * 1000);
                 $this->MonitorTemperature(true);
 
                 $with_reduce_humidity = $this->ReadPropertyBoolean('with_reduce_humidity');
@@ -1515,8 +1640,7 @@ class VentilationMonitoring extends IPSModule
 
                             $params = array_merge($params, $this->GetAllValues());
 
-                            @$r = IPS_RunScriptTextWaitEx($notice_script, $params);
-                            $this->SendDebug(__FUNCTION__, 'script("...", ' . print_r($params, true) . ' => ' . $r, 0);
+                            $notifications[] = [$notice_script, $params];
                         }
                     }
                 }
@@ -1540,8 +1664,8 @@ class VentilationMonitoring extends IPSModule
                                 'ClosureState' => $this->GetValueFormatted('ClosureState'),
                             ];
 
-                            $lowering_targets = json_decode($this->ReadPropertyString('lowering_targets'), true);
-                            if ($lowering_targets != false) {
+                            $lowering_targets = $this->GetJsonProperty('lowering_targets');
+                            if ($lowering_targets != []) {
                                 $targets = [];
                                 foreach ($lowering_targets as $target) {
                                     $varID = $target['varID'];
@@ -1554,8 +1678,7 @@ class VentilationMonitoring extends IPSModule
 
                             $params = array_merge($params, $this->GetAllValues());
 
-                            @$r = IPS_RunScriptTextWaitEx($notice_script, $params);
-                            $this->SendDebug(__FUNCTION__, 'script("...", ' . print_r($params, true) . ' => ' . $r, 0);
+                            $notifications[] = [$notice_script, $params];
 
                             $jstate['step'] = 'notified';
                         }
@@ -1570,7 +1693,7 @@ class VentilationMonitoring extends IPSModule
                                 $tval = $this->ReadPropertyInteger('pause_value');
                             }
                             if ($tval > 0) {
-                                $repetition = isset($jstate['repetition']) ? $jstate['repetition'] : 0;
+                                $repetition = $jstate['repetition'] ?? 0;
                                 $repetition++;
                                 if ($max_repetitions == -1 || $repetition <= $max_repetitions) {
                                     $jstate['repetition'] = $repetition;
@@ -1583,42 +1706,51 @@ class VentilationMonitoring extends IPSModule
                         }
 
                         $jstate['duration'] = 0;
+                        $this->SetCheckTimer($sec, $jstate);
                         $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                         $this->WriteAttributeString('state', json_encode($jstate));
-                        $this->MaintainTimer('CheckTimer', $sec * 1000);
                     } else {
                         $this->SendDebug(__FUNCTION__, 'no notice-script', 0);
-                        $this->MaintainTimer('CheckTimer', 0);
+                        $this->SetCheckTimer(0, $jstate);
+                        $this->WriteAttributeString('state', json_encode($jstate));
                     }
                 } else {
                     $this->SendDebug(__FUNCTION__, 'no duration defined', 0);
-                    $this->MaintainTimer('CheckTimer', 0);
+                    $this->SetCheckTimer(0, $jstate);
+                    $this->WriteAttributeString('state', json_encode($jstate));
                 }
             }
         } else {
-            if (isset($jstate['step']) == false || $jstate['step'] != 'inactive') {
+            if (($jstate['step'] ?? '') != 'inactive') {
                 $msg .= ' => stop timer';
                 $this->MonitorTemperature(false);
                 $this->AdjustTemperature(false, $jstate);
                 $jstate['duration'] = 0;
+                $this->SetCheckTimer(0, $jstate);
                 $this->SendDebug(__FUNCTION__, 'new state=' . print_r($jstate, true), 0);
                 $this->WriteAttributeString('state', json_encode($jstate));
             } else {
                 $msg .= ' => clear timer';
+                $this->MaintainTimer('CheckTimer', 0);
             }
-            $this->MaintainTimer('CheckTimer', 0);
         }
 
         IPS_SemaphoreLeave($this->SemaphoreID);
 
         $this->SendDebug(__FUNCTION__, $msg, 0);
         $this->AddModuleActivity($msg);
+
+        foreach ($notifications as $notification) {
+            list($notice_script, $params) = $notification;
+            @$r = IPS_RunScriptTextWaitEx($notice_script, $params);
+            $this->SendDebug(__FUNCTION__, 'script("...", ' . print_r($params, true) . ' => ' . $r, 0);
+        }
     }
 
     private function CalcThermalResistance($params)
     {
         $this->SendDebug(__FUNCTION__, 'params=' . print_r($params, true), 0);
-        $jparams = json_decode($params, true);
+        $jparams = @json_decode($params, true);
 
         if (isset($jparams['outside_temp']) == false) {
             $msg = $this->Translate('missing outside temperature');
@@ -1660,16 +1792,16 @@ class VentilationMonitoring extends IPSModule
 
         $state = $this->GetValue('ClosureState') == self::$CLOSURE_STATE_TILT ? 'tilt' : 'open';
 
-        $durations = json_decode($this->ReadPropertyString('durations'), true);
-        if ($durations != false) {
+        $durations = $this->GetJsonProperty('durations');
+        if ($durations != []) {
             $varID = $this->ReadPropertyInteger('outside_temp_varID');
             $temp = IPS_VariableExists($varID) ? GetValueFloat($varID) : 0;
             $match = false;
             foreach ($durations as $duration) {
                 $passed = true;
                 if ($passed) {
-                    $condition = $duration['condition'];
-                    if (json_decode($condition, true) != false) {
+                    $condition = (string) ($duration['condition'] ?? '');
+                    if (@json_decode($condition, true) != false) {
                         $passed = IPS_IsConditionPassing($condition);
                         $this->SendDebug(__FUNCTION__, 'condition passed=' . $this->bool2str($passed), 0);
                     }
@@ -1712,66 +1844,85 @@ class VentilationMonitoring extends IPSModule
         $thermal_resistance = $this->ReadPropertyFloat('thermal_resistance');
         $mold_hum_min = $this->ReadPropertyFloat('mold_hum_min');
 
-        if (IPS_VariableExists($outside_temp_varID) && IPS_VariableExists($outside_hum_varID)) {
+        $outside_temp = null;
+        $outside_hum = null;
+        $outside_specific_hum = null;
+        $indoor_temp = null;
+        $indoor_hum = null;
+        $indoor_dewpoint = null;
+        $indoor_specific_hum = null;
+        $air_pressure = null;
+
+        if (IPS_VariableExists($air_pressure_varID)) {
+            $air_pressure = GetValueFloat($air_pressure_varID);
+        }
+
+        if (IPS_VariableExists($outside_temp_varID)) {
             $outside_temp = GetValueFloat($outside_temp_varID);
             $values['OutsideTemperature'] = $outside_temp;
+        }
 
+        if ($outside_temp !== null && IPS_VariableExists($outside_hum_varID)) {
             $outside_hum = (float) GetValue($outside_hum_varID);
             $values['OutsideHumidity'] = $outside_hum;
 
-            $outside_absolute_hum = $this->CalcAbsoluteHumidity($outside_temp, $outside_hum);
-            $values['OutsideAbsoluteHumidity'] = $outside_absolute_hum;
+            // bei 0 % Feuchte sind Taupunkt und Feuchte nicht berechenbar (log(0))
+            if ($outside_hum > 0) {
+                $values['OutsideAbsoluteHumidity'] = $this->CalcAbsoluteHumidity($outside_temp, $outside_hum);
+                $values['OutsideDewpoint'] = $this->CalcDewpoint($outside_temp, $outside_hum);
 
-            $outside_dewpoint = $this->CalcDewpoint($outside_temp, $outside_hum);
-            $values['OutsideDewpoint'] = $outside_dewpoint;
-
-            if (IPS_VariableExists($air_pressure_varID)) {
-                $air_pressure = GetValueFloat($air_pressure_varID);
-                $values['AirPressure'] = $air_pressure;
-
-                $outside_specific_hum = $this->CalcSpecificHumidity($outside_temp, $outside_hum, $air_pressure);
-                $values['OutsideSpecificHumidity'] = $outside_specific_hum;
+                if ($air_pressure !== null) {
+                    $values['AirPressure'] = $air_pressure;
+                    $outside_specific_hum = $this->CalcSpecificHumidity($outside_temp, $outside_hum, $air_pressure);
+                    $values['OutsideSpecificHumidity'] = $outside_specific_hum;
+                }
             }
+        }
 
-            if (IPS_VariableExists($indoor_temp_varID) && IPS_VariableExists($indoor_hum_varID)) {
-                $indoor_temp = GetValueFloat($indoor_temp_varID);
-                $values['IndoorTemperature'] = $indoor_temp;
+        if (IPS_VariableExists($indoor_temp_varID) && IPS_VariableExists($indoor_hum_varID)) {
+            $indoor_temp = GetValueFloat($indoor_temp_varID);
+            $values['IndoorTemperature'] = $indoor_temp;
 
-                $indoor_hum = (float) GetValue($indoor_hum_varID);
-                $values['IndoorHumidity'] = $indoor_hum;
+            $indoor_hum = (float) GetValue($indoor_hum_varID);
+            $values['IndoorHumidity'] = $indoor_hum;
 
-                $indoor_absolute_hum = $this->CalcAbsoluteHumidity($indoor_temp, $indoor_hum);
-                $values['IndoorAbsoluteHumidity'] = $indoor_absolute_hum;
-
+            if ($indoor_hum > 0) {
+                $values['IndoorAbsoluteHumidity'] = $this->CalcAbsoluteHumidity($indoor_temp, $indoor_hum);
                 $indoor_dewpoint = $this->CalcDewpoint($indoor_temp, $indoor_hum);
                 $values['IndoorDewpoint'] = $indoor_dewpoint;
 
-                if (IPS_VariableExists($air_pressure_varID)) {
+                if ($air_pressure !== null) {
+                    $values['AirPressure'] = $air_pressure;
                     $indoor_specific_hum = $this->CalcSpecificHumidity($indoor_temp, $indoor_hum, $air_pressure);
                     $values['IndoorSpecificHumidity'] = $indoor_specific_hum;
-
-                    $reduce_possible = $outside_specific_hum <= ($indoor_specific_hum - 0.8 /* Hysterese */);
-                    $values['ReduceHumidityPossible'] = $reduce_possible;
                 }
+            }
+        }
 
-                if ($thermal_resistance > 0) {
-                    $wall_temp = $indoor_temp + ((0.13 / $thermal_resistance) * ($outside_temp - $indoor_temp));
-                    $values['WallTemperature'] = $wall_temp;
+        if ($outside_specific_hum !== null && $indoor_specific_hum !== null) {
+            $reduce_possible = $outside_specific_hum <= ($indoor_specific_hum - 0.8 /* Hysterese */);
+            $values['ReduceHumidityPossible'] = $reduce_possible;
+        }
 
-                    if ($mold_hum_min == 0 || $indoor_hum > $mold_hum_min) {
-                        $tdif = $wall_temp - $indoor_dewpoint;
-                        if ($tdif > 2) {
-                            $mold_risk = self::$RISK_OF_MOLD_NONE;
-                        } elseif ($tdif > 1) {
-                            $mold_risk = self::$RISK_OF_MOLD_WARN;
-                        } else {
-                            $mold_risk = self::$RISK_OF_MOLD_ALARM;
-                        }
-                    } else {
+        // Schimmel: Außentemperatur, Innentemperatur und -feuchte genügen (keine Außenfeuchte nötig)
+        if ($thermal_resistance > 0 && $outside_temp !== null && $indoor_temp !== null) {
+            $wall_temp = $indoor_temp + ((0.13 / $thermal_resistance) * ($outside_temp - $indoor_temp));
+            $values['WallTemperature'] = round($wall_temp, 1);
+
+            if ($indoor_dewpoint !== null) {
+                if ($mold_hum_min == 0 || $indoor_hum > $mold_hum_min) {
+                    $tdif = $wall_temp - $indoor_dewpoint;
+                    if ($tdif > 2) {
                         $mold_risk = self::$RISK_OF_MOLD_NONE;
+                    } elseif ($tdif > 1) {
+                        $mold_risk = self::$RISK_OF_MOLD_WARN;
+                    } else {
+                        $mold_risk = self::$RISK_OF_MOLD_ALARM;
                     }
-                    $values['RiskOfMold'] = $mold_risk;
+                } else {
+                    $mold_risk = self::$RISK_OF_MOLD_NONE;
                 }
+                $values['RiskOfMold'] = $mold_risk;
             }
         }
 
@@ -1792,7 +1943,7 @@ class VentilationMonitoring extends IPSModule
         }
         $dewpoint = $k3 * (($k2 * $temp) / ($k3 + $temp) + log($humidity / 100));
         $dewpoint = $dewpoint / (($k2 * $k3) / ($k3 + $temp) - log($humidity / 100));
-        $dewpoint = round($dewpoint, 0);
+        $dewpoint = round($dewpoint, 1);
         return $dewpoint;
     }
 
