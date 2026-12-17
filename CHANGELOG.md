@@ -1,5 +1,18 @@
 # Versions-Historie
 
+- 1.9 @ 17.12.2026 11:49
+  - Neu: optional Darstellungen statt Variablenprofilen (ab Symcon 9.0; Voreinstellung bei neuen Instanzen); bei Darstellungen werden keine Variablenprofile mehr angelegt, nicht mehr benutzte lassen sich im Experten-Bereich löschen
+  - Neu: „Verringern der Luftfeuchtigkeit möglich“ farbig (Ja grün, Nein rot); bei Variablenprofilen erst nach „Variablenprofile erneut einrichten“ im Experten-Bereich
+  - Änderung: Konfigurationsformular: Modul-Informationen und Ressourcenverbrauch im Experten-Bereich, Version in der Kopfzeile
+  - Änderung: Variablenprofile werden erst beim Übernehmen der Konfiguration angelegt
+  - Änderung: Mindestversion Symcon 8.0
+  - update submodule CommonStubs
+    - Darstellungen statt Variablenprofilen
+    - Formular: Modul-Informationen als Dialog und auch im Debug
+    - Darstellungen: negative Werte in roter Schrift (nicht bei dBm), Wertanzeige mit Abstufung der Einheit bzw. als Dauer
+    - Prüfung von Werten gegen die Profil-Definition auch ohne angelegtes Variablenprofil
+    - ApiCallCollect(): wechselnde Zahlen im Fehlertext von curl vereinheitlicht
+
 - 1.8.1 @ 04.12.2026 10:42
   - Fix: bei deaktivierter Instanz wurden beim Systemstart trotzdem die Bedingungen geprüft
   - Fix: eine laufende Lüftungsphase (Verzögerung, Absenkung, Benachrichtigung) ging bei einem Neustart verloren; der Zeitpunkt der nächsten Aktion wird nun gespeichert und der Timer wiederhergestellt, ebenso die Überwachung der Soll-Temperaturen (ging auch beim Speichern der Konfiguration verloren)

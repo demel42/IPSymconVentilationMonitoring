@@ -4,9 +4,9 @@
 	"author": "Ch. Damsky",
 	"url": "https://github.com/demel42/IPSymconVentilationMonitoring.git",
 	"compatibility": {
-		"version": "6.0"
+		"version": "8.0"
 	},
-	"version": "1.8.1",
-	"build": 54,
-	"date": 1796377340
+	"version": "1.9",
+	"build": 55,
+	"date": 1797504564
 }

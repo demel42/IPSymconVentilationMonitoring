@@ -1,4 +1,4 @@
-[![IPS-Version](https://img.shields.io/badge/Symcon_Version-6.0+-red.svg)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
+[![IPS-Version](https://img.shields.io/badge/Symcon_Version-8.0+-red.svg)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
 ![Code](https://img.shields.io/badge/Code-PHP-blue.svg)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 
@@ -49,7 +49,7 @@ Das Modul beschäftigt sich mit der Überwachung der Lüftung von Räumen in ver
 
 ## 2. Voraussetzungen
 
-- IP-Symcon ab Version 6.0
+- Symcon ab Version 8.0
 
 ## 3. Installation
 
@@ -104,7 +104,14 @@ alle Funktionen sind über _RequestAction_ der jeweiligen Variablen ansteuerbar
 |     ... min. Feuchte              | float    |              | minimale Luftfeuchte, bei der Schimmel entstehen könnte |
 |                                   |          |              | |
 | Messwerte                         |          |              | verschiedenen Messwerte (Temperatur, Luftfeuchte), die je nach genutzer Funktion benötigt werden |
-| ... Variablen ... anlegen         | boolean  |              | man kann für die berechneten Werte Variablen anlegen lassen, man kann diese aber auch im "Exterten-Bereich" einsehen |
+| ... Variablen ... anlegen         | boolean  |              | man kann für die berechneten Werte Variablen anlegen lassen, man kann diese aber auch im "Experten-Bereich" einsehen |
+|                                   |          |              | |
+| Darstellungen statt Variablenprofilen verwenden | boolean | _[1]_ | ab Symcon 9.0 _[1]_ |
+
+_[1]_: Darstellungen statt Variablenprofilen<br>
+Variablen erhalten statt der Variablenprofile eine Darstellung: „Benachrichtigung aussetzen“ als bedienbare _Aufzählung_, sonst _Wertanzeige_ („Verringern der Luftfeuchtigkeit möglich“ mit Hintergrundfarbe: Ja grün, Nein rot; Taupunkt auch bei negativen Werten ohne rote Schrift); ebenso die Variablen mit Standardprofilen (`~Switch` als _Schalter_, `~UnixTimestamp` als _Datum/Uhrzeit_).
+Bei Darstellungen legt das Modul keine Variablenprofile an; vorhandene bleiben erhalten und lassen sich im Experten-Bereich mit „Nicht mehr benutzte Variablenprofile löschen“ entfernen (nur Profile, die keine Variable mehr verwendet; Verwendung z. B. in Skripten wird nicht geprüft).
+Voreinstellung: bei einer neu angelegten Instanz Darstellungen, bei bestehenden Instanzen weiterhin Variablenprofile. Eine eigene Darstellung bzw. ein eigenes Profil an einer Variable hat Vorrang.
 
 - Benachrichtigungs-Script
 Dem Script werden Parameter übergeben, die als Bestandteil von *_IPS* enthalten sind
@@ -146,10 +153,12 @@ Wird die Instanz deaktiviert oder ist die Konfiguration ungültig, wird eine lau
 | Bedingungen prüfen         | |
 |                            | |
 | Wärmewiderstand berechnen  | |
+|                            | |
+| Experten-Bereich           | gemessene und berechnete Werte; außerdem Variablenprofile erneut einrichten bzw. nicht mehr benutzte löschen, Modul-Informationen, Ressourcenverbrauch |
 
 ### Variablenprofile
 
-Es werden folgende Variablenprofile angelegt:
+Es werden folgende Variablenprofile angelegt (nur ohne Darstellungen, s. _[1]_):
 * Boolean<br>
   VentilationMonitoring.ReduceHumidityPossible,
   VentilationMonitoring.YesNo

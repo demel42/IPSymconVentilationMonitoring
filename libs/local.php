@@ -37,36 +37,155 @@ trait VentilationMonitoringLocalLib
     public static $RISK_OF_MOLD_WARN = 1;
     public static $RISK_OF_MOLD_ALARM = 2;
 
+    // Definition der Variablenprofile des Moduls (auch Grundlage der Darstellungen)
+    private function ModuleVarProfile(string $ident)
+    {
+        switch ($ident) {
+            case 'VentilationMonitoring.ReduceHumidityPossible':
+                // Lüften sinnvoll: ja grün, nein rot (Hintergrundfarbe)
+                $associations = [
+                    ['Wert' => false, 'Name' => $this->Translate('No'), 'Farbe' => 0xFF0000],
+                    ['Wert' => true, 'Name' => $this->Translate('Yes'), 'Farbe' => 0x228B22],
+                ];
+                $def = [
+                    'varType'      => VARIABLETYPE_BOOLEAN,
+                    'suffix'       => '',
+                    'min'          => 0,
+                    'max'          => 0,
+                    'stepSize'     => 0,
+                    'digits'       => 0,
+                    'icon'         => '',
+                    'associations' => $associations,
+                ];
+                break;
+            case 'VentilationMonitoring.YesNo':
+                $associations = [
+                    ['Wert' => false, 'Name' => $this->Translate('No'), 'Farbe' => -1],
+                    ['Wert' => true, 'Name' => $this->Translate('Yes'), 'Farbe' => -1],
+                ];
+                $def = [
+                    'varType'      => VARIABLETYPE_BOOLEAN,
+                    'suffix'       => '',
+                    'min'          => 0,
+                    'max'          => 0,
+                    'stepSize'     => 0,
+                    'digits'       => 0,
+                    'icon'         => '',
+                    'associations' => $associations,
+                ];
+                break;
+            case 'VentilationMonitoring.ClosureState':
+                $associations = [
+                    ['Wert' => self::$CLOSURE_STATE_CLOSE, 'Name' => $this->Translate('Close'), 'Farbe' => -1],
+                    ['Wert' => self::$CLOSURE_STATE_TILT, 'Name' => $this->Translate('Tilt'), 'Farbe' => -1],
+                    ['Wert' => self::$CLOSURE_STATE_OPEN, 'Name' => $this->Translate('Open'), 'Farbe' => -1],
+                ];
+                $def = [
+                    'varType'      => VARIABLETYPE_INTEGER,
+                    'suffix'       => '',
+                    'min'          => 0,
+                    'max'          => 0,
+                    'stepSize'     => 0,
+                    'digits'       => 0,
+                    'icon'         => '',
+                    'associations' => $associations,
+                ];
+                break;
+            case 'VentilationMonitoring.RiskOfMold':
+                $associations = [
+                    ['Wert' => self::$RISK_OF_MOLD_NONE, 'Name' => $this->Translate('None'), 'Farbe' => -1],
+                    ['Wert' => self::$RISK_OF_MOLD_WARN, 'Name' => $this->Translate('Warning'), 'Farbe' => -1],
+                    ['Wert' => self::$RISK_OF_MOLD_ALARM, 'Name' => $this->Translate('Alarm'), 'Farbe' => -1],
+                ];
+                $def = [
+                    'varType'      => VARIABLETYPE_INTEGER,
+                    'suffix'       => '',
+                    'min'          => 0,
+                    'max'          => 0,
+                    'stepSize'     => 0,
+                    'digits'       => 0,
+                    'icon'         => '',
+                    'associations' => $associations,
+                ];
+                break;
+            case 'VentilationMonitoring.AbsoluteHumidity':
+                $def = [
+                    'varType'      => VARIABLETYPE_FLOAT,
+                    'suffix'       => ' g/m³',
+                    'min'          => 0,
+                    'max'          => 0,
+                    'stepSize'     => 0,
+                    'digits'       => 0,
+                    'icon'         => 'Drops',
+                    'associations' => [],
+                ];
+                break;
+            case 'VentilationMonitoring.SpecificHumidity':
+                $def = [
+                    'varType'      => VARIABLETYPE_FLOAT,
+                    'suffix'       => ' g/kg',
+                    'min'          => 0,
+                    'max'          => 0,
+                    'stepSize'     => 0,
+                    'digits'       => 0,
+                    'icon'         => 'Drops',
+                    'associations' => [],
+                ];
+                break;
+            case 'VentilationMonitoring.Dewpoint':
+                $def = [
+                    'varType'       => VARIABLETYPE_FLOAT,
+                    'suffix'        => ' °C',
+                    'min'           => 0,
+                    'max'           => 30,
+                    'stepSize'      => 0,
+                    'digits'        => 0,
+                    'icon'          => 'Drops',
+                    'associations'  => [],
+                    'negativeColor' => false, // Taupunkt außen ist oft negativ
+                ];
+                break;
+            default:
+                $def = false;
+                break;
+        }
+        return $def;
+    }
+
+    private function ModuleVarProfileNames()
+    {
+        return [
+            'VentilationMonitoring.ReduceHumidityPossible',
+            'VentilationMonitoring.YesNo',
+            'VentilationMonitoring.ClosureState',
+            'VentilationMonitoring.RiskOfMold',
+            'VentilationMonitoring.AbsoluteHumidity',
+            'VentilationMonitoring.SpecificHumidity',
+            'VentilationMonitoring.Dewpoint',
+        ];
+    }
+
     private function InstallVarProfiles(bool $reInstall = false)
     {
         if ($reInstall) {
             $this->SendDebug(__FUNCTION__, 'reInstall=' . $this->bool2str($reInstall), 0);
         }
 
-        $associations = [
-            ['Wert' => false, 'Name' => $this->Translate('No'), 'Farbe' => -1],
-            ['Wert' => true, 'Name' => $this->Translate('Yes'), 'Farbe' => -1],
-        ];
-        $this->CreateVarProfile('VentilationMonitoring.ReduceHumidityPossible', VARIABLETYPE_BOOLEAN, '', 0, 0, 0, 0, '', $associations, $reInstall);
-        $this->CreateVarProfile('VentilationMonitoring.YesNo', VARIABLETYPE_BOOLEAN, '', 0, 0, 0, 0, '', $associations, $reInstall);
+        $idents = $this->ModuleVarProfileNames();
+        foreach ($idents as $ident) {
+            $def = $this->ModuleVarProfile($ident);
+            $this->CreateVarProfile($ident, $def['varType'], $def['suffix'], $def['min'], $def['max'], $def['stepSize'], $def['digits'], $def['icon'], $def['associations'], $reInstall);
+        }
+    }
 
-        $associations = [
-            ['Wert' => self::$CLOSURE_STATE_CLOSE, 'Name' => $this->Translate('Close'), 'Farbe' => -1],
-            ['Wert' => self::$CLOSURE_STATE_TILT, 'Name' => $this->Translate('Tilt'), 'Farbe' => -1],
-            ['Wert' => self::$CLOSURE_STATE_OPEN, 'Name' => $this->Translate('Open'), 'Farbe' => -1],
-        ];
-        $this->CreateVarProfile('VentilationMonitoring.ClosureState', VARIABLETYPE_INTEGER, '', 0, 0, 0, 0, '', $associations, $reInstall);
-
-        $associations = [
-            ['Wert' => self::$RISK_OF_MOLD_NONE, 'Name' => $this->Translate('None'), 'Farbe' => -1],
-            ['Wert' => self::$RISK_OF_MOLD_WARN, 'Name' => $this->Translate('Warning'), 'Farbe' => -1],
-            ['Wert' => self::$RISK_OF_MOLD_ALARM, 'Name' => $this->Translate('Alarm'), 'Farbe' => -1],
-        ];
-        $this->CreateVarProfile('VentilationMonitoring.RiskOfMold', VARIABLETYPE_INTEGER, '', 0, 0, 0, 0, '', $associations, $reInstall);
-
-        $this->CreateVarProfile('VentilationMonitoring.AbsoluteHumidity', VARIABLETYPE_FLOAT, ' g/m³', 0, 0, 0, 0, 'Drops', [], $reInstall);
-        $this->CreateVarProfile('VentilationMonitoring.SpecificHumidity', VARIABLETYPE_FLOAT, ' g/kg', 0, 0, 0, 0, 'Drops', [], $reInstall);
-        $this->CreateVarProfile('VentilationMonitoring.Dewpoint', VARIABLETYPE_FLOAT, ' °C', 0, 30, 0, 0, 'Drops', [], $reInstall);
+    // Darstellung statt Variablenprofil (aufgerufen von CommonMaintainVariable(), nur wenn Darstellungen gewählt sind)
+    private function ModuleMaintainVariable(string $ident, string $profile, bool $withAction)
+    {
+        $def = $this->ModuleVarProfile($profile);
+        if ($def == false) {
+            return null;
+        }
+        return $this->VarProfile2Presentation($def, $withAction);
     }
 
     public static $TIMEUNIT_SECONDS = 0;

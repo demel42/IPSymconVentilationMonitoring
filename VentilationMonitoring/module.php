@@ -86,12 +86,12 @@ class VentilationMonitoring extends IPSModule
 
         $this->RegisterPropertyFloat('mold_hum_min', 60);
 
+        $this->RegisterPresentationProperty();
+
         $this->RegisterAttributeString('state', json_encode([]));
 
         $this->RegisterAttributeString('UpdateInfo', json_encode([]));
         $this->RegisterAttributeString('ModuleStats', json_encode([]));
-
-        $this->InstallVarProfiles(false);
 
         $this->RegisterTimer('CheckTimer', 0, 'IPS_RequestAction(' . $this->InstanceID . ', "CheckTimer", "");');
 
@@ -281,6 +281,11 @@ class VentilationMonitoring extends IPSModule
     {
         parent::ApplyChanges();
 
+        // Variablenprofile nur ohne Darstellungen anlegen; vorhandene bleiben erhalten
+        if ($this->UsePresentation() == false) {
+            $this->InstallVarProfiles(false);
+        }
+
         $propertyNames = [
             'delay_varID',
             'pause_varID',
@@ -406,18 +411,18 @@ class VentilationMonitoring extends IPSModule
 
         $vpos = 1;
 
-        $this->MaintainVariable('ClosureState', $this->Translate('Closure state'), VARIABLETYPE_INTEGER, 'VentilationMonitoring.ClosureState', $vpos++, true);
+        $this->CommonMaintainVariable('ClosureState', $this->Translate('Closure state'), VARIABLETYPE_INTEGER, 'VentilationMonitoring.ClosureState', $vpos++, true, false);
 
-        $this->MaintainVariable('TriggerTime', $this->Translate('Triggering time'), VARIABLETYPE_INTEGER, '~UnixTimestamp', $vpos++, true);
+        $this->CommonMaintainVariable('TriggerTime', $this->Translate('Triggering time'), VARIABLETYPE_INTEGER, '~UnixTimestamp', $vpos++, true, false);
 
         $monitoring_control = $this->ReadPropertyBoolean('monitoring_control');
-        $this->MaintainVariable('MonitorVentilation', $this->Translate('Monitor ventilation'), VARIABLETYPE_BOOLEAN, '~Switch', $vpos++, $monitoring_control);
+        $this->CommonMaintainVariable('MonitorVentilation', $this->Translate('Monitor ventilation'), VARIABLETYPE_BOOLEAN, '~Switch', $vpos++, $monitoring_control, true);
         if ($monitoring_control) {
             $this->MaintainAction('MonitorVentilation', true);
         }
 
         $notification_control = $this->ReadPropertyBoolean('notification_control');
-        $this->MaintainVariable('SuspendNotification', $this->Translate('Suspend notification'), VARIABLETYPE_BOOLEAN, 'VentilationMonitoring.YesNo', $vpos++, $notification_control);
+        $this->CommonMaintainVariable('SuspendNotification', $this->Translate('Suspend notification'), VARIABLETYPE_BOOLEAN, 'VentilationMonitoring.YesNo', $vpos++, $notification_control, true);
         if ($notification_control) {
             $this->MaintainAction('SuspendNotification', true);
         }
@@ -427,18 +432,18 @@ class VentilationMonitoring extends IPSModule
         $with_risk_of_mold = $this->ReadPropertyBoolean('with_risk_of_mold');
 
         $vpos = 10;
-        $this->MaintainVariable('ReduceHumidityPossible', $this->Translate('Reduce humidity possible'), VARIABLETYPE_BOOLEAN, 'VentilationMonitoring.ReduceHumidityPossible', $vpos++, $with_reduce_humidity);
-        $this->MaintainVariable('RiskOfMold', $this->Translate('Risk of mold'), VARIABLETYPE_INTEGER, 'VentilationMonitoring.RiskOfMold', $vpos++, $with_risk_of_mold);
+        $this->CommonMaintainVariable('ReduceHumidityPossible', $this->Translate('Reduce humidity possible'), VARIABLETYPE_BOOLEAN, 'VentilationMonitoring.ReduceHumidityPossible', $vpos++, $with_reduce_humidity, false);
+        $this->CommonMaintainVariable('RiskOfMold', $this->Translate('Risk of mold'), VARIABLETYPE_INTEGER, 'VentilationMonitoring.RiskOfMold', $vpos++, $with_risk_of_mold, false);
 
         $vpos = 20;
         $with_calculations = $this->ReadPropertyBoolean('with_calculations');
-        $this->MaintainVariable('OutsideAbsoluteHumidity', $this->Translate('Outside absolute humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.AbsoluteHumidity', $vpos++, $with_calculations);
-        $this->MaintainVariable('OutsideSpecificHumidity', $this->Translate('Outside specific humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.SpecificHumidity', $vpos++, $with_calculations);
-        $this->MaintainVariable('OutsideDewpoint', $this->Translate('Outside dewpoint'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.Dewpoint', $vpos++, $with_calculations);
+        $this->CommonMaintainVariable('OutsideAbsoluteHumidity', $this->Translate('Outside absolute humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.AbsoluteHumidity', $vpos++, $with_calculations, false);
+        $this->CommonMaintainVariable('OutsideSpecificHumidity', $this->Translate('Outside specific humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.SpecificHumidity', $vpos++, $with_calculations, false);
+        $this->CommonMaintainVariable('OutsideDewpoint', $this->Translate('Outside dewpoint'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.Dewpoint', $vpos++, $with_calculations, false);
 
-        $this->MaintainVariable('IndoorAbsoluteHumidity', $this->Translate('Indoor absolute humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.AbsoluteHumidity', $vpos++, $with_calculations);
-        $this->MaintainVariable('IndoorSpecificHumidity', $this->Translate('Indoor specific humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.SpecificHumidity', $vpos++, $with_calculations);
-        $this->MaintainVariable('IndoorDewpoint', $this->Translate('Indoor dewpoint'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.Dewpoint', $vpos++, $with_calculations);
+        $this->CommonMaintainVariable('IndoorAbsoluteHumidity', $this->Translate('Indoor absolute humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.AbsoluteHumidity', $vpos++, $with_calculations, false);
+        $this->CommonMaintainVariable('IndoorSpecificHumidity', $this->Translate('Indoor specific humidity'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.SpecificHumidity', $vpos++, $with_calculations, false);
+        $this->CommonMaintainVariable('IndoorDewpoint', $this->Translate('Indoor dewpoint'), VARIABLETYPE_FLOAT, 'VentilationMonitoring.Dewpoint', $vpos++, $with_calculations, false);
 
         $module_disable = $this->ReadPropertyBoolean('module_disable');
         if ($module_disable) {
@@ -884,6 +889,8 @@ class VentilationMonitoring extends IPSModule
             'caption' => 'Notification',
         ];
 
+        $formElements[] = $this->GetPresentationFormItem();
+
         return $formElements;
     }
 
@@ -894,7 +901,7 @@ class VentilationMonitoring extends IPSModule
         if ($this->GetStatus() == self::$IS_UPDATEUNCOMPLETED) {
             $formActions[] = $this->GetCompleteUpdateFormAction();
 
-            $formActions[] = $this->GetInformationFormAction();
+            $formActions[] = $this->GetInformationFormItem();
             $formActions[] = $this->GetReferencesFormAction();
 
             return $formActions;
@@ -1065,6 +1072,8 @@ class VentilationMonitoring extends IPSModule
             ];
         }
 
+        $expert_items[] = $this->GetInformationFormItem();
+
         $formActions[] = [
             'type'      => 'ExpansionPanel',
             'caption'   => 'Expert area',
@@ -1083,7 +1092,6 @@ class VentilationMonitoring extends IPSModule
             ]
         ];
 
-        $formActions[] = $this->GetInformationFormAction();
         $formActions[] = $this->GetReferencesFormAction();
         $formActions[] = $this->GetModuleActivityFormAction();
 
