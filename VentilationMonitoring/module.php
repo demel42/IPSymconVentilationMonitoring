@@ -98,6 +98,18 @@ class VentilationMonitoring extends IPSModule
         $this->RegisterMessage(0, IPS_KERNELMESSAGE);
     }
 
+    public function Migrate($JSONData)
+    {
+        parent::Migrate($JSONData);
+
+        $data = $this->MigrateDecode($JSONData);
+        if ($data == false) {
+            return '';
+        }
+        $changed = $this->MigratePresentationProperty($data);
+        return $changed ? $this->MigrateEncode($data) : '';
+    }
+
     public function MessageSink($timestamp, $senderID, $message, $data)
     {
         parent::MessageSink($timestamp, $senderID, $message, $data);
