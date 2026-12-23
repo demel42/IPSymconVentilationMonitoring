@@ -156,7 +156,9 @@ Wird die Instanz deaktiviert oder ist die Konfiguration ungültig, wird eine lau
 |                            | |
 | Wärmewiderstand berechnen  | |
 |                            | |
-| Experten-Bereich           | gemessene und berechnete Werte; außerdem Variablenprofile erneut einrichten bzw. nicht mehr benutzte löschen, Modul-Informationen, Ressourcenverbrauch |
+| Experten-Bereich           | gemessene und berechnete Werte; außerdem Variablenprofile erneut einrichten bzw. nicht mehr benutzte löschen |
+
+Im Panel _Protokollierung und Debug_ stehen die Schaltflächen _Modul-Informationen_ und _Ressourcenverbrauch_.
 
 ### Variablenprofile
 

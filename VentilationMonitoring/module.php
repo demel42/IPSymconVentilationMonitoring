@@ -903,6 +903,8 @@ class VentilationMonitoring extends IPSModuleStrict
 
         $formElements[] = $this->GetPresentationFormItem();
 
+        $formElements = array_merge($formElements, $this->GetLoggingDebugFormElements());
+
         return $formElements;
     }
 
@@ -1023,7 +1025,7 @@ class VentilationMonitoring extends IPSModuleStrict
             ],
             'add'      => false,
             'delete'   => false,
-            'rowCount' => count($vars_rows),
+            'rowCount' => $this->FormRowCount($vars_rows),
             'values'   => $vars_rows,
             'caption'  => 'internal informations',
         ];
@@ -1078,13 +1080,11 @@ class VentilationMonitoring extends IPSModuleStrict
                 ],
                 'add'      => false,
                 'delete'   => false,
-                'rowCount' => count($temp_rows),
+                'rowCount' => $this->FormRowCount($temp_rows),
                 'values'   => $temp_rows,
                 'caption'  => 'temperature values',
             ];
         }
-
-        $expert_items[] = $this->GetInformationFormItem();
 
         $formActions[] = [
             'type'      => 'ExpansionPanel',

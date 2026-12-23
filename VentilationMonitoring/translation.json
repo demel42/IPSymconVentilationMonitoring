@@ -3,7 +3,7 @@
 		"de": {
 			"Ventilation monitoring": "Lüftungs-Überwachung",
 
-			"__function__": "CheckConfiguration",
+			"__function: CheckConfiguration__": "",
 			"Minimum one condition (open/tiled) must be defined": "Minimal eine Bedingung (offen/gekippt) muss definiert werden",
 			"To calculate \"Reduce humidity possible\", Field \"{$field}\" must be configured":
 				"Um \"Feuchtigkeit reduzieren möglich\" zu berechnen, muss das Feld \"{$field}\" konfiguriert sein",
@@ -35,7 +35,6 @@
 			"Trigger value": "Wert für Auslöser",
 			"Script to lower temperatur": "Skript zur Temperaturabsenkung",
 			"Target variables": "Zielvariablen",
-			"Variable": "Variable",
 
 			"Behavior if the set temperature is changed during the lowering phase":
 				"Verhalten, falls die eingestellte Temperatur in der Absenkphase geändert wird",
@@ -66,9 +65,7 @@
 			"Provide information for \"Risk of mold\"": "Informationen für \"Risiko einer Schimmelbildung\" bereitstellen",
 
 			"Measured values": "Messwerte",
-			"Outside temperature": "Aussentemperatur",
 			"Outside humidity": "Relative Luftfeuchtigkeit (aussen)",
-			"Indoor temperature": "Temperatur (innen)",
 			"Indoor humidity": "Relative Luftfeuchtigkeit (innen)",
 			"Air pressure": "Luftdruck",
 			"Wall temperature on the inner side": "Temperatur auf der Innenseite der Aussenwand",

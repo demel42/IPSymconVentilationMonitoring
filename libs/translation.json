@@ -1,23 +1,23 @@
 {
 	"translations": {
 		"de": {
-			"__options__": "Timeunit",
+			"__options: Timeunit__": "",
 			"Seconds": "Sekunden",
 			"Minutes": "Minuten",
 			"Hours": "Stunden",
 			"Days": "Tage",
 
-			"__variableprofile__": "VentilationMonitoring.ClosureState",
+			"__variableprofile: VentilationMonitoring.ClosureState__": "",
 			"Close": "Geschlossen",
 			"Tilt": "Gekippt",
 			"Open": "Geöffnet",
 
-			"__variableprofile__": "VentilationMonitoring.RiskOfMold",
+			"__variableprofile: VentilationMonitoring.RiskOfMold__": "",
 			"None": "kein",
 			"Warning": "Warnung",
 			"Alarm": "Alarm",
 
-			"__variableprofile__": "VentilationMonitoring.ReduceHumidityPossible",
+			"__variableprofile: VentilationMonitoring.ReduceHumidityPossible__": "",
 			"No": "Nein",
 			"Yes": "Ja",
 
